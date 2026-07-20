@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Simple Rotating Hero for Elementor
  * Description: Adds a responsive rotating video hero widget for Elementor.
- * Version: 1.0.5
+ * Version: 1.0.6
  * Author: Simple Simple
  * Text Domain: simple-simple-rotating-hero
  */
@@ -1934,8 +1934,13 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						}
 
 						dots.forEach(function (dot) {
-							dot.addEventListener('click', function () {
+							dot.addEventListener('click', function (event) {
 								var next = parseInt(dot.dataset.slide || '0', 10);
+
+								if (event.detail > 0) {
+									isFocusInside = false;
+								}
+
 								requestSlide(next, true);
 							});
 						});
