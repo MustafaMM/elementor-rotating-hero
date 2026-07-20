@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Simple Rotating Hero for Elementor
  * Description: Adds a responsive rotating video hero widget for Elementor.
- * Version: 1.0.2
+ * Version: 1.0.3
  * Author: Simple Simple
  * Text Domain: simple-simple-rotating-hero
  */
@@ -1120,6 +1120,8 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 		}
 
 		protected function render() {
+			static $assets_printed = false;
+
 			$settings = $this->get_settings_for_display();
 			$slides = !empty($settings['slides']) && is_array($settings['slides']) ? $settings['slides'] : [];
 
@@ -1194,6 +1196,8 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 				</div>
 			</section>
 
+			<?php if (!$assets_printed) : ?>
+				<?php $assets_printed = true; ?>
 			<style>
 				.ssrh-widget {
 					position: relative;
@@ -1202,6 +1206,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					min-height: 88vh;
 					overflow: hidden;
 					isolation: isolate;
+					contain: paint;
 					background: #050505;
 					font-family: inherit;
 				}
@@ -1215,12 +1220,19 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 
 				.ssrh-widget .ssrh-media {
 					z-index: 0;
+					pointer-events: none;
 				}
 
 				.ssrh-widget .ssrh-media-slide {
+					visibility: hidden;
 					opacity: 0;
-					transform: scale(1.035);
+					transform: scale(1.015);
 					transition: opacity var(--ssrh-transition, 950ms) ease, transform calc(var(--ssrh-transition, 950ms) * 1.45) ease;
+				}
+
+				.ssrh-widget .ssrh-media-slide.is-active,
+				.ssrh-widget .ssrh-media-slide.is-leaving {
+					visibility: visible;
 				}
 
 				.ssrh-widget .ssrh-media-slide.is-active {
@@ -1263,6 +1275,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					align-items: flex-start;
 					max-width: min(900px, 100%);
 					opacity: 0;
+					visibility: hidden;
 					pointer-events: none;
 					position: absolute;
 					left: 48px;
@@ -1278,6 +1291,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					top: auto;
 					transform: none;
 					opacity: 1;
+					visibility: visible;
 					pointer-events: auto;
 				}
 
@@ -1359,11 +1373,12 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					letter-spacing: var(--ssrh-button-letter-spacing, 0);
 					text-decoration: var(--ssrh-button-decoration, none);
 					text-transform: var(--ssrh-button-transform, uppercase);
+					touch-action: manipulation;
 					transform: translate3d(0, 34px, 0);
 					transition:
-						color 240ms ease,
-						background-color 240ms ease,
-						border-color 240ms ease,
+						color 160ms ease,
+						background-color 160ms ease,
+						border-color 160ms ease,
 						opacity 620ms ease,
 						transform 760ms cubic-bezier(.22, 1, .36, 1);
 				}
@@ -1398,7 +1413,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 				}
 
 				.ssrh-widget .ssrh-copy-slide.is-active .ssrh-button {
-					transition-delay: 430ms;
+					transition-delay: 0ms, 0ms, 0ms, 430ms, 430ms;
 				}
 
 				.ssrh-widget .ssrh-nav {
@@ -1489,10 +1504,21 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						var copySlides = Array.prototype.slice.call(root.querySelectorAll('.ssrh-copy-slide'));
 						var dots = Array.prototype.slice.call(root.querySelectorAll('.ssrh-dot'));
 						var interval = parseInt(root.dataset.interval || '6500', 10);
+						var transition = Math.max(0, parseInt(root.dataset.transition || '950', 10));
 						var current = 0;
 						var timer = null;
+						var prepareTimer = null;
+						var suspendedReleaseTimer = null;
+						var releaseTimers = [];
+						var supportsIntersectionObserver = 'IntersectionObserver' in window;
+						var initialRect = root.getBoundingClientRect();
+						var viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+						var isInViewport = !supportsIntersectionObserver || (initialRect.bottom >= -100 && initialRect.top <= viewportHeight + 100);
+						var isPointerInside = false;
+						var isFocusInside = false;
 						var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 767px)') : null;
 						var prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+						var saveData = !!(navigator.connection && navigator.connection.saveData);
 
 						if (!mediaSlides.length || !copySlides.length) {
 							return;
@@ -1500,6 +1526,13 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 
 						function videoFor(index) {
 							return mediaSlides[index] ? mediaSlides[index].querySelector('video') : null;
+						}
+
+						function clearRelease(index) {
+							if (releaseTimers[index]) {
+								window.clearTimeout(releaseTimers[index]);
+								releaseTimers[index] = null;
+							}
 						}
 
 						function isMobileVideoViewport() {
@@ -1517,12 +1550,14 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							return desktopSrc || mobileSrc;
 						}
 
-						function ensureVideoSource(video) {
+						function ensureVideoSource(video, preload) {
 							var src = preferredVideoSrc(video);
 
 							if (!src) {
 								return false;
 							}
+
+							video.preload = preload || 'metadata';
 
 							if (video.dataset.currentSrc === src && video.getAttribute('src') === src) {
 								return true;
@@ -1543,7 +1578,12 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 								return;
 							}
 
-							if (!ensureVideoSource(video)) {
+							clearRelease(index);
+							if (mediaSlides[index]) {
+								mediaSlides[index].classList.remove('is-leaving');
+							}
+
+							if (!ensureVideoSource(video, 'auto')) {
 								return;
 							}
 
@@ -1566,22 +1606,111 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 						}
 
+						function releaseVideo(index, force) {
+							var video = videoFor(index);
+
+							if (!video || (!force && index === current)) {
+								return;
+							}
+
+							video.pause();
+							video.removeAttribute('src');
+							delete video.dataset.currentSrc;
+							video.preload = 'none';
+							video.load();
+						}
+
+						function scheduleRelease(index) {
+							clearRelease(index);
+							releaseTimers[index] = window.setTimeout(function () {
+								releaseTimers[index] = null;
+
+								if (index === current) {
+									return;
+								}
+
+								if (mediaSlides[index]) {
+									mediaSlides[index].classList.remove('is-leaving');
+								}
+								releaseVideo(index, false);
+							}, transition + 120);
+						}
+
+						function clearPrepareTimer() {
+							if (prepareTimer) {
+								window.clearTimeout(prepareTimer);
+								prepareTimer = null;
+							}
+						}
+
+						function prepareNextVideo() {
+							var next;
+							var video;
+
+							prepareTimer = null;
+							if (saveData || !isInViewport || document.hidden || mediaSlides.length < 2) {
+								return;
+							}
+
+							next = (current + 1) % mediaSlides.length;
+							video = videoFor(next);
+							if (!video) {
+								return;
+							}
+
+							clearRelease(next);
+							ensureVideoSource(video, 'metadata');
+						}
+
+						function schedulePrepareNext() {
+							clearPrepareTimer();
+							prepareTimer = window.setTimeout(prepareNextVideo, Math.max(500, transition + 180));
+						}
+
+						function clearSuspendedRelease() {
+							if (suspendedReleaseTimer) {
+								window.clearTimeout(suspendedReleaseTimer);
+								suspendedReleaseTimer = null;
+							}
+						}
+
+						function scheduleSuspendedRelease() {
+							clearSuspendedRelease();
+							suspendedReleaseTimer = window.setTimeout(function () {
+								suspendedReleaseTimer = null;
+								if (isInViewport && !document.hidden) {
+									return;
+								}
+
+								mediaSlides.forEach(function (slide, index) {
+									clearRelease(index);
+									slide.classList.remove('is-leaving');
+									releaseVideo(index, true);
+								});
+							}, Math.max(1200, transition + 250));
+						}
+
 						function setActive(next) {
+							var previous;
+
 							if (next === current || !copySlides[next]) {
 								return;
 							}
 
-							if (mediaSlides[current]) {
-								mediaSlides[current].classList.remove('is-active');
+							previous = current;
+
+							if (mediaSlides[previous]) {
+								mediaSlides[previous].classList.add('is-leaving');
+								mediaSlides[previous].classList.remove('is-active');
 							}
-							if (copySlides[current]) {
-								copySlides[current].classList.remove('is-active');
-								copySlides[current].setAttribute('aria-hidden', 'true');
+							if (copySlides[previous]) {
+								copySlides[previous].classList.remove('is-active');
+								copySlides[previous].setAttribute('aria-hidden', 'true');
 							}
-							if (dots[current]) {
-								dots[current].classList.remove('is-active');
+							if (dots[previous]) {
+								dots[previous].classList.remove('is-active');
 							}
-							pauseVideo(current);
+							pauseVideo(previous);
 
 							current = next;
 
@@ -1596,6 +1725,8 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 								dots[current].classList.add('is-active');
 							}
 							playVideo(current);
+							scheduleRelease(previous);
+							schedulePrepareNext();
 						}
 
 						function nextSlide() {
@@ -1603,7 +1734,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						}
 
 						function start() {
-							if (prefersReducedMotion || copySlides.length < 2) {
+							if (prefersReducedMotion || copySlides.length < 2 || !isInViewport || document.hidden || isPointerInside || isFocusInside) {
 								return;
 							}
 
@@ -1619,14 +1750,34 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						}
 
 						function refreshActiveVideoSource() {
-							var activeVideo = videoFor(current);
+							mediaSlides.forEach(function (slide, index) {
+								if (index !== current) {
+									clearRelease(index);
+									slide.classList.remove('is-leaving');
+									releaseVideo(index, true);
+								}
+							});
 
-							if (!activeVideo) {
+							playVideo(current);
+							schedulePrepareNext();
+						}
+
+						function suspend() {
+							stop();
+							clearPrepareTimer();
+							pauseVideo(current);
+							scheduleSuspendedRelease();
+						}
+
+						function resume() {
+							if (!isInViewport || document.hidden) {
 								return;
 							}
 
-							ensureVideoSource(activeVideo);
+							clearSuspendedRelease();
 							playVideo(current);
+							schedulePrepareNext();
+							start();
 						}
 
 						dots.forEach(function (dot) {
@@ -1637,10 +1788,26 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							});
 						});
 
-						root.addEventListener('mouseenter', stop);
-						root.addEventListener('mouseleave', start);
-						root.addEventListener('focusin', stop);
-						root.addEventListener('focusout', start);
+						root.addEventListener('mouseenter', function () {
+							isPointerInside = true;
+							stop();
+						});
+						root.addEventListener('mouseleave', function () {
+							isPointerInside = false;
+							start();
+						});
+						root.addEventListener('focusin', function () {
+							isFocusInside = true;
+							stop();
+						});
+						root.addEventListener('focusout', function (event) {
+							if (event.relatedTarget && root.contains(event.relatedTarget)) {
+								return;
+							}
+
+							isFocusInside = false;
+							start();
+						});
 
 						if (mobileQuery) {
 							if (typeof mobileQuery.addEventListener === 'function') {
@@ -1650,8 +1817,50 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 						}
 
-						playVideo(0);
-						start();
+						document.addEventListener('visibilitychange', function () {
+							if (document.hidden) {
+								suspend();
+							} else {
+								resume();
+							}
+						});
+
+						if (supportsIntersectionObserver) {
+							var observer = new IntersectionObserver(function (entries) {
+								entries.forEach(function (entry) {
+									var nextInViewport;
+
+									if (entry.target !== root) {
+										return;
+									}
+
+									nextInViewport = entry.isIntersecting && entry.intersectionRatio > 0;
+									if (nextInViewport === isInViewport) {
+										return;
+									}
+
+									isInViewport = nextInViewport;
+									if (isInViewport) {
+										resume();
+									} else {
+										suspend();
+									}
+								});
+							}, {
+								rootMargin: '100px 0px',
+								threshold: 0.01
+							});
+
+							observer.observe(root);
+						}
+
+						if (document.hidden || !isInViewport) {
+							suspend();
+						} else {
+							playVideo(0);
+							schedulePrepareNext();
+							start();
+						}
 					}
 
 					function initAll(scope) {
@@ -1679,6 +1888,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					});
 				})();
 			</script>
+			<?php endif; ?>
 			<?php
 		}
 	}

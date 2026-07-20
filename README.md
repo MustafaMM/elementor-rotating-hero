@@ -18,4 +18,4 @@ The widget combines rotating video or poster media with editable project copy, c
 
 ## History
 
-This repository preserves the real saved development states of the plugin, beginning with version 1.0.0 and ending with the delivered version 1.0.2.
+This repository preserves the real saved development states of the plugin, beginning with version 1.0.0. Version 1.0.3 improves hover responsiveness, releases inactive video resources after transitions, pauses work outside the viewport, and avoids duplicate inline assets when multiple widgets are rendered.
