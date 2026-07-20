@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Simple Rotating Hero for Elementor
  * Description: Adds a responsive rotating video hero widget for Elementor.
- * Version: 1.0.3
+ * Version: 1.0.4
  * Author: Simple Simple
  * Text Domain: simple-simple-rotating-hero
  */
@@ -1514,7 +1514,6 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						var initialRect = root.getBoundingClientRect();
 						var viewportHeight = window.innerHeight || document.documentElement.clientHeight;
 						var isInViewport = !supportsIntersectionObserver || (initialRect.bottom >= -100 && initialRect.top <= viewportHeight + 100);
-						var isPointerInside = false;
 						var isFocusInside = false;
 						var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 767px)') : null;
 						var prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1734,7 +1733,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						}
 
 						function start() {
-							if (prefersReducedMotion || copySlides.length < 2 || !isInViewport || document.hidden || isPointerInside || isFocusInside) {
+							if (prefersReducedMotion || copySlides.length < 2 || !isInViewport || document.hidden || isFocusInside) {
 								return;
 							}
 
@@ -1788,14 +1787,6 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							});
 						});
 
-						root.addEventListener('mouseenter', function () {
-							isPointerInside = true;
-							stop();
-						});
-						root.addEventListener('mouseleave', function () {
-							isPointerInside = false;
-							start();
-						});
 						root.addEventListener('focusin', function () {
 							isFocusInside = true;
 							stop();
