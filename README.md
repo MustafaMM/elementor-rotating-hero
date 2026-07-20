@@ -18,4 +18,4 @@ The widget combines rotating video or poster media with editable project copy, c
 
 ## History
 
-This repository preserves the real saved development states of the plugin, beginning with version 1.0.0. Version 1.0.4 keeps autoplay running during pointer hover while retaining the version 1.0.3 responsiveness, video resource lifecycle, offscreen pausing, and duplicate-asset protections.
+This repository preserves the real saved development states of the plugin, beginning with version 1.0.0. Version 1.0.5 preloads the upcoming video and waits until it can play before crossfading, while retaining hover autoplay, bounded video resources, offscreen pausing, and duplicate-asset protections.

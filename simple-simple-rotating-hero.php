@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Simple Rotating Hero for Elementor
  * Description: Adds a responsive rotating video hero widget for Elementor.
- * Version: 1.0.4
+ * Version: 1.0.5
  * Author: Simple Simple
  * Text Domain: simple-simple-rotating-hero
  */
@@ -1509,6 +1509,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						var timer = null;
 						var prepareTimer = null;
 						var suspendedReleaseTimer = null;
+						var pendingTransition = null;
 						var releaseTimers = [];
 						var supportsIntersectionObserver = 'IntersectionObserver' in window;
 						var initialRect = root.getBoundingClientRect();
@@ -1605,6 +1606,16 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 						}
 
+						function rewindVideo(video) {
+							try {
+								video.currentTime = 0;
+							} catch (error) {}
+						}
+
+						function isVideoReady(video) {
+							return !!video && video.readyState >= 3;
+						}
+
 						function releaseVideo(index, force) {
 							var video = videoFor(index);
 
@@ -1658,7 +1669,10 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 
 							clearRelease(next);
-							ensureVideoSource(video, 'metadata');
+							if (ensureVideoSource(video, 'auto')) {
+								video.pause();
+								rewindVideo(video);
+							}
 						}
 
 						function schedulePrepareNext() {
@@ -1687,6 +1701,120 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 									releaseVideo(index, true);
 								});
 							}, Math.max(1200, transition + 250));
+						}
+
+						function clearPendingTransition(keepIndex) {
+							var pendingIndex;
+
+							if (!pendingTransition) {
+								return;
+							}
+
+							pendingIndex = pendingTransition.index;
+							pendingTransition.cancel();
+							pendingTransition = null;
+
+							if (pendingIndex !== current && pendingIndex !== keepIndex) {
+								releaseVideo(pendingIndex, false);
+							}
+						}
+
+						function releaseUnusedVideos(keepIndex) {
+							mediaSlides.forEach(function (slide, index) {
+								if (index === current || index === keepIndex || slide.classList.contains('is-leaving')) {
+									return;
+								}
+
+								clearRelease(index);
+								releaseVideo(index, true);
+							});
+						}
+
+						function waitForSlideReady(next, callback) {
+							var video = videoFor(next);
+							var settled = false;
+							var timeoutId = null;
+							var readinessTimeout = Math.max(2500, Math.min(5000, Math.round(interval * 0.6)));
+
+							clearPendingTransition(next);
+							clearPrepareTimer();
+							releaseUnusedVideos(next);
+
+							if (!video) {
+								callback(true);
+								return;
+							}
+
+							clearRelease(next);
+							if (!ensureVideoSource(video, 'auto')) {
+								callback(false);
+								return;
+							}
+
+							video.pause();
+							rewindVideo(video);
+
+							function cleanup() {
+								video.removeEventListener('canplay', handleCanPlay);
+								video.removeEventListener('loadeddata', handleCanPlay);
+								video.removeEventListener('error', handleError);
+
+								if (timeoutId) {
+									window.clearTimeout(timeoutId);
+									timeoutId = null;
+								}
+							}
+
+							function finish(ready) {
+								if (settled) {
+									return;
+								}
+
+								settled = true;
+								cleanup();
+
+								if (pendingTransition && pendingTransition.index === next) {
+									pendingTransition = null;
+								}
+
+								callback(ready);
+							}
+
+							function handleCanPlay() {
+								if (isVideoReady(video)) {
+									finish(true);
+								}
+							}
+
+							function handleError() {
+								releaseVideo(next, false);
+								finish(false);
+							}
+
+							pendingTransition = {
+								index: next,
+								cancel: function () {
+									if (settled) {
+										return;
+									}
+
+									settled = true;
+									cleanup();
+								},
+							};
+
+							video.addEventListener('canplay', handleCanPlay);
+							video.addEventListener('loadeddata', handleCanPlay);
+							video.addEventListener('error', handleError);
+
+							if (isVideoReady(video)) {
+								finish(true);
+								return;
+							}
+
+							timeoutId = window.setTimeout(function () {
+								finish(isVideoReady(video));
+							}, readinessTimeout);
 						}
 
 						function setActive(next) {
@@ -1728,8 +1856,30 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							schedulePrepareNext();
 						}
 
+						function requestSlide(next, restartTimer) {
+							if (next === current || !copySlides[next]) {
+								if (restartTimer) {
+									start();
+								}
+								return;
+							}
+
+							waitForSlideReady(next, function (ready) {
+								if (ready && isInViewport && !document.hidden) {
+									setActive(next);
+								} else if (!ready) {
+									schedulePrepareNext();
+								}
+
+								if (restartTimer) {
+									start();
+								}
+							});
+						}
+
 						function nextSlide() {
-							setActive((current + 1) % copySlides.length);
+							timer = null;
+							requestSlide((current + 1) % copySlides.length, true);
 						}
 
 						function start() {
@@ -1738,17 +1888,19 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 
 							stop();
-							timer = window.setInterval(nextSlide, interval);
+							timer = window.setTimeout(nextSlide, interval);
 						}
 
 						function stop() {
 							if (timer) {
-								window.clearInterval(timer);
+								window.clearTimeout(timer);
 								timer = null;
 							}
 						}
 
 						function refreshActiveVideoSource() {
+							stop();
+							clearPendingTransition();
 							mediaSlides.forEach(function (slide, index) {
 								if (index !== current) {
 									clearRelease(index);
@@ -1759,10 +1911,12 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 
 							playVideo(current);
 							schedulePrepareNext();
+							start();
 						}
 
 						function suspend() {
 							stop();
+							clearPendingTransition();
 							clearPrepareTimer();
 							pauseVideo(current);
 							scheduleSuspendedRelease();
@@ -1782,14 +1936,14 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						dots.forEach(function (dot) {
 							dot.addEventListener('click', function () {
 								var next = parseInt(dot.dataset.slide || '0', 10);
-								setActive(next);
-								start();
+								requestSlide(next, true);
 							});
 						});
 
 						root.addEventListener('focusin', function () {
 							isFocusInside = true;
 							stop();
+							clearPendingTransition();
 						});
 						root.addEventListener('focusout', function (event) {
 							if (event.relatedTarget && root.contains(event.relatedTarget)) {
