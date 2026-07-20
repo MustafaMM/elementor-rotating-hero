@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Simple Simple Rotating Hero for Elementor
- * Description: Adds a responsive rotating video hero widget for Elementor.
- * Version: 1.0.2
+ * Description: Adds a responsive rotating video or image hero widget for Elementor.
+ * Version: 1.0.7
  * Author: Simple Simple
  * Text Domain: simple-simple-rotating-hero
  */
@@ -22,7 +22,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 		}
 
 		public function get_title() {
-			return esc_html__('Rotating Video Hero', 'simple-simple-rotating-hero');
+			return esc_html__('Rotating Media Hero', 'simple-simple-rotating-hero');
 		}
 
 		public function get_icon() {
@@ -34,7 +34,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 		}
 
 		public function get_keywords() {
-			return ['hero', 'video', 'rotating', 'banner', 'simple simple'];
+			return ['hero', 'video', 'image', 'rotating', 'banner', 'simple simple'];
 		}
 
 		protected function register_controls() {
@@ -160,9 +160,20 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 			$repeater->add_control(
 				'poster',
 				[
-					'label' => esc_html__('Poster / Mobile Fallback Image', 'simple-simple-rotating-hero'),
+					'label' => esc_html__('Desktop Background Image / Video Poster', 'simple-simple-rotating-hero'),
 					'type' => \Elementor\Controls_Manager::MEDIA,
 					'media_types' => ['image'],
+					'description' => esc_html__('Used as the desktop image when no video is selected, or as the desktop poster while video loads.', 'simple-simple-rotating-hero'),
+				]
+			);
+
+			$repeater->add_control(
+				'mobile_image',
+				[
+					'label' => esc_html__('Mobile Background Image / Video Poster', 'simple-simple-rotating-hero'),
+					'type' => \Elementor\Controls_Manager::MEDIA,
+					'media_types' => ['image'],
+					'description' => esc_html__('Optional. Used on screens 767px wide and below. If empty, the desktop image is used.', 'simple-simple-rotating-hero'),
 				]
 			);
 
@@ -205,7 +216,8 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					'min' => 300,
 					'max' => 3000,
 					'step' => 50,
-					'default' => 950,
+					'default' => 1150,
+					'description' => esc_html__('Fade-in duration in milliseconds. Slide changes also include a short fade-out phase.', 'simple-simple-rotating-hero'),
 				]
 			);
 
@@ -1120,6 +1132,8 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 		}
 
 		protected function render() {
+			static $assets_printed = false;
+
 			$settings = $this->get_settings_for_display();
 			$slides = !empty($settings['slides']) && is_array($settings['slides']) ? $settings['slides'] : [];
 
@@ -1128,23 +1142,31 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 			}
 
 			$interval = !empty($settings['autoplay_interval']) ? absint($settings['autoplay_interval']) : 6500;
-			$transition = !empty($settings['transition_speed']) ? absint($settings['transition_speed']) : 950;
+			$transition = !empty($settings['transition_speed']) ? absint($settings['transition_speed']) : 1150;
+			$exit_duration = max(180, min(650, (int) round($transition * 0.38)));
 			$widget_id = 'ssrh-' . esc_attr($this->get_id());
 			?>
-			<section id="<?php echo esc_attr($widget_id); ?>" class="ssrh-widget" data-interval="<?php echo esc_attr($interval); ?>" data-transition="<?php echo esc_attr($transition); ?>" style="--ssrh-transition: <?php echo esc_attr($transition); ?>ms;">
+			<section id="<?php echo esc_attr($widget_id); ?>" class="ssrh-widget" data-interval="<?php echo esc_attr($interval); ?>" data-transition="<?php echo esc_attr($transition); ?>" data-exit-duration="<?php echo esc_attr($exit_duration); ?>" style="--ssrh-transition: <?php echo esc_attr($transition); ?>ms; --ssrh-exit: <?php echo esc_attr($exit_duration); ?>ms;">
 				<div class="ssrh-media" aria-hidden="true">
 					<?php foreach ($slides as $index => $slide) : ?>
 						<?php
 						$video_url = !empty($slide['video']['url']) ? $slide['video']['url'] : '';
 						$mobile_video_url = !empty($slide['mobile_video']['url']) ? $slide['mobile_video']['url'] : '';
 						$poster_url = !empty($slide['poster']['url']) ? $slide['poster']['url'] : '';
+						$mobile_image_url = !empty($slide['mobile_image']['url']) ? $slide['mobile_image']['url'] : '';
+						$initial_poster_url = $poster_url ?: $mobile_image_url;
 						$is_active = 0 === $index;
 						?>
 						<div class="ssrh-media-slide<?php echo $is_active ? ' is-active' : ''; ?>" data-slide="<?php echo esc_attr($index); ?>">
 							<?php if ($video_url || $mobile_video_url) : ?>
-								<video class="ssrh-video" muted playsinline loop preload="<?php echo $is_active ? 'metadata' : 'none'; ?>" data-desktop-src="<?php echo esc_url($video_url); ?>" data-mobile-src="<?php echo esc_url($mobile_video_url); ?>" <?php echo $poster_url ? 'poster="' . esc_url($poster_url) . '"' : ''; ?>></video>
-							<?php elseif ($poster_url) : ?>
-								<img class="ssrh-poster" src="<?php echo esc_url($poster_url); ?>" alt="">
+								<video class="ssrh-video" muted playsinline loop preload="<?php echo $is_active ? 'metadata' : 'none'; ?>" data-desktop-src="<?php echo esc_url($video_url); ?>" data-mobile-src="<?php echo esc_url($mobile_video_url); ?>" data-desktop-poster="<?php echo esc_url($poster_url); ?>" data-mobile-poster="<?php echo esc_url($mobile_image_url); ?>" <?php echo $initial_poster_url ? 'poster="' . esc_url($initial_poster_url) . '"' : ''; ?>></video>
+							<?php elseif ($poster_url || $mobile_image_url) : ?>
+								<picture class="ssrh-picture">
+									<?php if ($mobile_image_url) : ?>
+										<source media="(max-width: 767px)" srcset="<?php echo esc_url($mobile_image_url); ?>">
+									<?php endif; ?>
+									<img class="ssrh-poster" src="<?php echo esc_url($poster_url ?: $mobile_image_url); ?>" alt="" decoding="async" loading="<?php echo $is_active ? 'eager' : 'lazy'; ?>"<?php echo $is_active ? ' fetchpriority="high"' : ''; ?>>
+								</picture>
 							<?php endif; ?>
 						</div>
 					<?php endforeach; ?>
@@ -1194,6 +1216,8 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 				</div>
 			</section>
 
+			<?php if (!$assets_printed) : ?>
+				<?php $assets_printed = true; ?>
 			<style>
 				.ssrh-widget {
 					position: relative;
@@ -1202,6 +1226,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					min-height: 88vh;
 					overflow: hidden;
 					isolation: isolate;
+					contain: paint;
 					background: #050505;
 					font-family: inherit;
 				}
@@ -1215,12 +1240,19 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 
 				.ssrh-widget .ssrh-media {
 					z-index: 0;
+					pointer-events: none;
 				}
 
 				.ssrh-widget .ssrh-media-slide {
+					visibility: hidden;
 					opacity: 0;
-					transform: scale(1.035);
-					transition: opacity var(--ssrh-transition, 950ms) ease, transform calc(var(--ssrh-transition, 950ms) * 1.45) ease;
+					transform: scale(1.015);
+					transition: opacity var(--ssrh-transition, 1150ms) cubic-bezier(.4, 0, .2, 1), transform calc(var(--ssrh-transition, 1150ms) * 1.35) cubic-bezier(.22, 1, .36, 1);
+				}
+
+				.ssrh-widget .ssrh-media-slide.is-active,
+				.ssrh-widget .ssrh-media-slide.is-leaving {
+					visibility: visible;
 				}
 
 				.ssrh-widget .ssrh-media-slide.is-active {
@@ -1229,11 +1261,24 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					z-index: 1;
 				}
 
+				.ssrh-widget .ssrh-media-slide.is-fading-out {
+					visibility: visible;
+					opacity: 0;
+					transform: scale(1.025);
+					z-index: 2;
+					transition-duration: var(--ssrh-exit, 440ms);
+				}
+
 				.ssrh-widget .ssrh-video,
-				.ssrh-widget .ssrh-poster {
+				.ssrh-widget .ssrh-poster,
+				.ssrh-widget .ssrh-picture {
 					display: block;
 					width: 100%;
 					height: 100%;
+				}
+
+				.ssrh-widget .ssrh-video,
+				.ssrh-widget .ssrh-poster {
 					object-fit: cover;
 				}
 
@@ -1263,6 +1308,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					align-items: flex-start;
 					max-width: min(900px, 100%);
 					opacity: 0;
+					visibility: hidden;
 					pointer-events: none;
 					position: absolute;
 					left: 48px;
@@ -1278,7 +1324,13 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					top: auto;
 					transform: none;
 					opacity: 1;
+					visibility: visible;
 					pointer-events: auto;
+				}
+
+				.ssrh-widget .ssrh-copy-slide.is-leaving {
+					visibility: visible;
+					pointer-events: none;
 				}
 
 				.ssrh-widget .ssrh-eyebrow,
@@ -1359,11 +1411,12 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					letter-spacing: var(--ssrh-button-letter-spacing, 0);
 					text-decoration: var(--ssrh-button-decoration, none);
 					text-transform: var(--ssrh-button-transform, uppercase);
+					touch-action: manipulation;
 					transform: translate3d(0, 34px, 0);
 					transition:
-						color 240ms ease,
-						background-color 240ms ease,
-						border-color 240ms ease,
+						color 160ms ease,
+						background-color 160ms ease,
+						border-color 160ms ease,
 						opacity 620ms ease,
 						transform 760ms cubic-bezier(.22, 1, .36, 1);
 				}
@@ -1398,7 +1451,17 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 				}
 
 				.ssrh-widget .ssrh-copy-slide.is-active .ssrh-button {
-					transition-delay: 430ms;
+					transition-delay: 0ms, 0ms, 0ms, 430ms, 430ms;
+				}
+
+				.ssrh-widget .ssrh-copy-slide.is-leaving .ssrh-eyebrow,
+				.ssrh-widget .ssrh-copy-slide.is-leaving .ssrh-title,
+				.ssrh-widget .ssrh-copy-slide.is-leaving .ssrh-copy,
+				.ssrh-widget .ssrh-copy-slide.is-leaving .ssrh-button {
+					opacity: 0;
+					transform: translate3d(0, 0, 0);
+					transition-delay: 0ms;
+					transition-duration: var(--ssrh-exit, 440ms);
 				}
 
 				.ssrh-widget .ssrh-nav {
@@ -1430,6 +1493,15 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 				.ssrh-widget .ssrh-dot.is-active {
 					background: #fff;
 					transform: scaleX(1.18);
+				}
+
+				.ssrh-widget.is-transitioning .ssrh-media-slide {
+					will-change: opacity, transform;
+				}
+
+				.ssrh-widget.is-transitioning .ssrh-dot {
+					cursor: progress;
+					pointer-events: none;
 				}
 
 				@media (max-width: 767px) {
@@ -1489,10 +1561,24 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 						var copySlides = Array.prototype.slice.call(root.querySelectorAll('.ssrh-copy-slide'));
 						var dots = Array.prototype.slice.call(root.querySelectorAll('.ssrh-dot'));
 						var interval = parseInt(root.dataset.interval || '6500', 10);
+						var transition = Math.max(0, parseInt(root.dataset.transition || '1150', 10));
+						var exitDuration = Math.max(0, parseInt(root.dataset.exitDuration || String(Math.round(transition * 0.38)), 10));
 						var current = 0;
 						var timer = null;
+						var prepareTimer = null;
+						var suspendedReleaseTimer = null;
+						var pendingTransition = null;
+						var transitionTimer = null;
+						var isTransitioning = false;
+						var releaseTimers = [];
+						var supportsIntersectionObserver = 'IntersectionObserver' in window;
+						var initialRect = root.getBoundingClientRect();
+						var viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+						var isInViewport = !supportsIntersectionObserver || (initialRect.bottom >= -100 && initialRect.top <= viewportHeight + 100);
+						var isFocusInside = false;
 						var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 767px)') : null;
 						var prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+						var saveData = !!(navigator.connection && navigator.connection.saveData);
 
 						if (!mediaSlides.length || !copySlides.length) {
 							return;
@@ -1500,6 +1586,17 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 
 						function videoFor(index) {
 							return mediaSlides[index] ? mediaSlides[index].querySelector('video') : null;
+						}
+
+						function imageFor(index) {
+							return mediaSlides[index] ? mediaSlides[index].querySelector('img.ssrh-poster') : null;
+						}
+
+						function clearRelease(index) {
+							if (releaseTimers[index]) {
+								window.clearTimeout(releaseTimers[index]);
+								releaseTimers[index] = null;
+							}
 						}
 
 						function isMobileVideoViewport() {
@@ -1517,12 +1614,39 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							return desktopSrc || mobileSrc;
 						}
 
-						function ensureVideoSource(video) {
+						function preferredVideoPoster(video) {
+							var desktopPoster = video.dataset.desktopPoster || '';
+							var mobilePoster = video.dataset.mobilePoster || '';
+
+							if (isMobileVideoViewport() && mobilePoster) {
+								return mobilePoster;
+							}
+
+							return desktopPoster || mobilePoster;
+						}
+
+						function updateVideoPoster(video) {
+							var poster = preferredVideoPoster(video);
+
+							if (poster) {
+								if (video.getAttribute('poster') !== poster) {
+									video.setAttribute('poster', poster);
+								}
+							} else {
+								video.removeAttribute('poster');
+							}
+						}
+
+						function ensureVideoSource(video, preload) {
 							var src = preferredVideoSrc(video);
+
+							updateVideoPoster(video);
 
 							if (!src) {
 								return false;
 							}
+
+							video.preload = preload || 'metadata';
 
 							if (video.dataset.currentSrc === src && video.getAttribute('src') === src) {
 								return true;
@@ -1543,7 +1667,12 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 								return;
 							}
 
-							if (!ensureVideoSource(video)) {
+							clearRelease(index);
+							if (mediaSlides[index]) {
+								mediaSlides[index].classList.remove('is-leaving');
+							}
+
+							if (!ensureVideoSource(video, 'auto')) {
 								return;
 							}
 
@@ -1566,22 +1695,371 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 						}
 
+						function rewindVideo(video) {
+							try {
+								video.currentTime = 0;
+							} catch (error) {}
+						}
+
+						function isVideoReady(video) {
+							return !!video && video.readyState >= 3;
+						}
+
+						function isImageReady(image) {
+							return !!image && image.complete && image.naturalWidth > 0;
+						}
+
+						function releaseVideo(index, force) {
+							var video = videoFor(index);
+
+							if (!video || (!force && index === current)) {
+								return;
+							}
+
+							video.pause();
+							video.removeAttribute('src');
+							delete video.dataset.currentSrc;
+							video.preload = 'none';
+							video.load();
+						}
+
+						function scheduleRelease(index) {
+							clearRelease(index);
+							releaseTimers[index] = window.setTimeout(function () {
+								releaseTimers[index] = null;
+
+								if (index === current) {
+									return;
+								}
+
+								if (mediaSlides[index]) {
+									mediaSlides[index].classList.remove('is-leaving');
+								}
+								releaseVideo(index, false);
+							}, transition + 120);
+						}
+
+						function clearPrepareTimer() {
+							if (prepareTimer) {
+								window.clearTimeout(prepareTimer);
+								prepareTimer = null;
+							}
+						}
+
+						function prepareNextVideo() {
+							var next;
+							var video;
+							var image;
+
+							prepareTimer = null;
+							if (saveData || !isInViewport || document.hidden || mediaSlides.length < 2) {
+								return;
+							}
+
+							next = (current + 1) % mediaSlides.length;
+							video = videoFor(next);
+							if (!video) {
+								image = imageFor(next);
+								if (image) {
+									image.loading = 'eager';
+								}
+								return;
+							}
+
+							clearRelease(next);
+							if (ensureVideoSource(video, 'auto')) {
+								video.pause();
+								rewindVideo(video);
+							}
+						}
+
+						function schedulePrepareNext() {
+							clearPrepareTimer();
+							prepareTimer = window.setTimeout(prepareNextVideo, Math.max(500, transition + 180));
+						}
+
+						function clearSuspendedRelease() {
+							if (suspendedReleaseTimer) {
+								window.clearTimeout(suspendedReleaseTimer);
+								suspendedReleaseTimer = null;
+							}
+						}
+
+						function scheduleSuspendedRelease() {
+							clearSuspendedRelease();
+							suspendedReleaseTimer = window.setTimeout(function () {
+								suspendedReleaseTimer = null;
+								if (isInViewport && !document.hidden) {
+									return;
+								}
+
+								mediaSlides.forEach(function (slide, index) {
+									clearRelease(index);
+									slide.classList.remove('is-leaving');
+									releaseVideo(index, true);
+								});
+							}, Math.max(1200, transition + 250));
+						}
+
+						function clearPendingTransition(keepIndex) {
+							var pendingIndex;
+
+							if (!pendingTransition) {
+								return;
+							}
+
+							pendingIndex = pendingTransition.index;
+							pendingTransition.cancel();
+							pendingTransition = null;
+
+							if (pendingIndex !== current && pendingIndex !== keepIndex) {
+								releaseVideo(pendingIndex, false);
+							}
+						}
+
+						function clearTransitionTimer() {
+							if (transitionTimer) {
+								window.clearTimeout(transitionTimer);
+								transitionTimer = null;
+							}
+						}
+
+						function setTransitionLock(locked) {
+							isTransitioning = locked;
+							root.classList.toggle('is-transitioning', locked);
+
+							if (locked) {
+								root.setAttribute('aria-busy', 'true');
+							} else {
+								root.removeAttribute('aria-busy');
+							}
+
+							dots.forEach(function (dot) {
+								if (locked) {
+									dot.setAttribute('aria-disabled', 'true');
+								} else {
+									dot.removeAttribute('aria-disabled');
+								}
+							});
+						}
+
+						function finishSlideTransition(restartTimer) {
+							clearTransitionTimer();
+							mediaSlides.forEach(function (slide) {
+								slide.classList.remove('is-fading-out');
+							});
+							copySlides.forEach(function (slide) {
+								slide.classList.remove('is-leaving');
+							});
+							setTransitionLock(false);
+
+							if (restartTimer) {
+								start();
+							}
+						}
+
+						function cancelSlideTransition() {
+							clearTransitionTimer();
+							clearPendingTransition();
+							mediaSlides.forEach(function (slide) {
+								slide.classList.remove('is-fading-out');
+							});
+							copySlides.forEach(function (slide) {
+								slide.classList.remove('is-leaving');
+							});
+							setTransitionLock(false);
+						}
+
+						function releaseUnusedVideos(keepIndex) {
+							mediaSlides.forEach(function (slide, index) {
+								if (index === current || index === keepIndex || slide.classList.contains('is-leaving')) {
+									return;
+								}
+
+								clearRelease(index);
+								releaseVideo(index, true);
+							});
+						}
+
+						function waitForImageReady(next, image, callback, readinessTimeout) {
+							var settled = false;
+							var timeoutId = null;
+
+							image.loading = 'eager';
+
+							function cleanup() {
+								image.removeEventListener('load', handleLoad);
+								image.removeEventListener('error', handleError);
+
+								if (timeoutId) {
+									window.clearTimeout(timeoutId);
+									timeoutId = null;
+								}
+							}
+
+							function finish(ready) {
+								if (settled) {
+									return;
+								}
+
+								settled = true;
+								cleanup();
+
+								if (pendingTransition && pendingTransition.index === next) {
+									pendingTransition = null;
+								}
+
+								callback(ready);
+							}
+
+							function handleLoad() {
+								finish(isImageReady(image));
+							}
+
+							function handleError() {
+								finish(false);
+							}
+
+							pendingTransition = {
+								index: next,
+								cancel: function () {
+									if (settled) {
+										return;
+									}
+
+									settled = true;
+									cleanup();
+								},
+							};
+
+							image.addEventListener('load', handleLoad);
+							image.addEventListener('error', handleError);
+
+							if (isImageReady(image)) {
+								finish(true);
+								return;
+							}
+
+							timeoutId = window.setTimeout(function () {
+								finish(isImageReady(image));
+							}, readinessTimeout);
+						}
+
+						function waitForSlideReady(next, callback) {
+							var video = videoFor(next);
+							var image = imageFor(next);
+							var settled = false;
+							var timeoutId = null;
+							var readinessTimeout = Math.max(2500, Math.min(5000, Math.round(interval * 0.6)));
+
+							clearPendingTransition(next);
+							clearPrepareTimer();
+							releaseUnusedVideos(next);
+
+							if (!video) {
+								if (image) {
+									waitForImageReady(next, image, callback, readinessTimeout);
+								} else {
+									callback(true);
+								}
+								return;
+							}
+
+							clearRelease(next);
+							if (!ensureVideoSource(video, 'auto')) {
+								callback(false);
+								return;
+							}
+
+							video.pause();
+							rewindVideo(video);
+
+							function cleanup() {
+								video.removeEventListener('canplay', handleCanPlay);
+								video.removeEventListener('loadeddata', handleCanPlay);
+								video.removeEventListener('error', handleError);
+
+								if (timeoutId) {
+									window.clearTimeout(timeoutId);
+									timeoutId = null;
+								}
+							}
+
+							function finish(ready) {
+								if (settled) {
+									return;
+								}
+
+								settled = true;
+								cleanup();
+
+								if (pendingTransition && pendingTransition.index === next) {
+									pendingTransition = null;
+								}
+
+								callback(ready);
+							}
+
+							function handleCanPlay() {
+								if (isVideoReady(video)) {
+									finish(true);
+								}
+							}
+
+							function handleError() {
+								releaseVideo(next, false);
+								finish(false);
+							}
+
+							pendingTransition = {
+								index: next,
+								cancel: function () {
+									if (settled) {
+										return;
+									}
+
+									settled = true;
+									cleanup();
+								},
+							};
+
+							video.addEventListener('canplay', handleCanPlay);
+							video.addEventListener('loadeddata', handleCanPlay);
+							video.addEventListener('error', handleError);
+
+							if (isVideoReady(video)) {
+								finish(true);
+								return;
+							}
+
+							timeoutId = window.setTimeout(function () {
+								finish(isVideoReady(video));
+							}, readinessTimeout);
+						}
+
 						function setActive(next) {
+							var previous;
+
 							if (next === current || !copySlides[next]) {
 								return;
 							}
 
-							if (mediaSlides[current]) {
-								mediaSlides[current].classList.remove('is-active');
+							previous = current;
+
+							if (mediaSlides[previous]) {
+								mediaSlides[previous].classList.remove('is-fading-out');
+								mediaSlides[previous].classList.add('is-leaving');
+								mediaSlides[previous].classList.remove('is-active');
 							}
-							if (copySlides[current]) {
-								copySlides[current].classList.remove('is-active');
-								copySlides[current].setAttribute('aria-hidden', 'true');
+							if (copySlides[previous]) {
+								copySlides[previous].classList.remove('is-leaving');
+								copySlides[previous].classList.remove('is-active');
+								copySlides[previous].setAttribute('aria-hidden', 'true');
 							}
-							if (dots[current]) {
-								dots[current].classList.remove('is-active');
+							if (dots[previous]) {
+								dots[previous].classList.remove('is-active');
 							}
-							pauseVideo(current);
+							pauseVideo(previous);
 
 							current = next;
 
@@ -1596,51 +2074,161 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 								dots[current].classList.add('is-active');
 							}
 							playVideo(current);
+							scheduleRelease(previous);
+							schedulePrepareNext();
 						}
 
-						function nextSlide() {
-							setActive((current + 1) % copySlides.length);
+						function beginSlideTransition(next, restartTimer) {
+							var exitDelay = prefersReducedMotion ? 0 : exitDuration;
+							var enterDelay = prefersReducedMotion ? 0 : transition;
+
+							if (mediaSlides[current]) {
+								mediaSlides[current].classList.add('is-fading-out');
+							}
+							if (copySlides[current]) {
+								copySlides[current].classList.add('is-leaving');
+							}
+
+							function commitTransition() {
+								transitionTimer = null;
+								if (!isTransitioning) {
+									return;
+								}
+
+								if (!isInViewport || document.hidden) {
+									cancelSlideTransition();
+									return;
+								}
+
+								setActive(next);
+
+								if (enterDelay > 0) {
+									transitionTimer = window.setTimeout(function () {
+										finishSlideTransition(restartTimer);
+									}, enterDelay);
+								} else {
+									finishSlideTransition(restartTimer);
+								}
+							}
+
+							if (exitDelay > 0) {
+								transitionTimer = window.setTimeout(commitTransition, exitDelay);
+							} else {
+								commitTransition();
+							}
 						}
 
-						function start() {
-							if (prefersReducedMotion || copySlides.length < 2) {
+						function requestSlide(next, restartTimer) {
+							if (isTransitioning) {
+								return;
+							}
+
+							if (next === current || !copySlides[next]) {
+								if (restartTimer) {
+									start();
+								}
 								return;
 							}
 
 							stop();
-							timer = window.setInterval(nextSlide, interval);
+							setTransitionLock(true);
+							waitForSlideReady(next, function (ready) {
+								if (!isTransitioning) {
+									return;
+								}
+
+								if (ready && isInViewport && !document.hidden) {
+									beginSlideTransition(next, restartTimer);
+								} else if (!ready) {
+									schedulePrepareNext();
+									finishSlideTransition(restartTimer);
+								} else {
+									finishSlideTransition(restartTimer);
+								}
+							});
+						}
+
+						function nextSlide() {
+							timer = null;
+							requestSlide((current + 1) % copySlides.length, true);
+						}
+
+						function start() {
+							if (prefersReducedMotion || copySlides.length < 2 || !isInViewport || document.hidden || isFocusInside || isTransitioning) {
+								return;
+							}
+
+							stop();
+							timer = window.setTimeout(nextSlide, interval);
 						}
 
 						function stop() {
 							if (timer) {
-								window.clearInterval(timer);
+								window.clearTimeout(timer);
 								timer = null;
 							}
 						}
 
 						function refreshActiveVideoSource() {
-							var activeVideo = videoFor(current);
+							stop();
+							cancelSlideTransition();
+							mediaSlides.forEach(function (slide, index) {
+								if (index !== current) {
+									clearRelease(index);
+									slide.classList.remove('is-leaving');
+									releaseVideo(index, true);
+								}
+							});
 
-							if (!activeVideo) {
+							playVideo(current);
+							schedulePrepareNext();
+							start();
+						}
+
+						function suspend() {
+							stop();
+							cancelSlideTransition();
+							clearPrepareTimer();
+							pauseVideo(current);
+							scheduleSuspendedRelease();
+						}
+
+						function resume() {
+							if (!isInViewport || document.hidden) {
 								return;
 							}
 
-							ensureVideoSource(activeVideo);
+							clearSuspendedRelease();
 							playVideo(current);
+							schedulePrepareNext();
+							start();
 						}
 
 						dots.forEach(function (dot) {
-							dot.addEventListener('click', function () {
+							dot.addEventListener('click', function (event) {
 								var next = parseInt(dot.dataset.slide || '0', 10);
-								setActive(next);
-								start();
+
+								if (event.detail > 0) {
+									isFocusInside = false;
+								}
+
+								requestSlide(next, true);
 							});
 						});
 
-						root.addEventListener('mouseenter', stop);
-						root.addEventListener('mouseleave', start);
-						root.addEventListener('focusin', stop);
-						root.addEventListener('focusout', start);
+						root.addEventListener('focusin', function () {
+							isFocusInside = true;
+							stop();
+							cancelSlideTransition();
+						});
+						root.addEventListener('focusout', function (event) {
+							if (event.relatedTarget && root.contains(event.relatedTarget)) {
+								return;
+							}
+
+							isFocusInside = false;
+							start();
+						});
 
 						if (mobileQuery) {
 							if (typeof mobileQuery.addEventListener === 'function') {
@@ -1650,8 +2238,50 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 							}
 						}
 
-						playVideo(0);
-						start();
+						document.addEventListener('visibilitychange', function () {
+							if (document.hidden) {
+								suspend();
+							} else {
+								resume();
+							}
+						});
+
+						if (supportsIntersectionObserver) {
+							var observer = new IntersectionObserver(function (entries) {
+								entries.forEach(function (entry) {
+									var nextInViewport;
+
+									if (entry.target !== root) {
+										return;
+									}
+
+									nextInViewport = entry.isIntersecting && entry.intersectionRatio > 0;
+									if (nextInViewport === isInViewport) {
+										return;
+									}
+
+									isInViewport = nextInViewport;
+									if (isInViewport) {
+										resume();
+									} else {
+										suspend();
+									}
+								});
+							}, {
+								rootMargin: '100px 0px',
+								threshold: 0.01
+							});
+
+							observer.observe(root);
+						}
+
+						if (document.hidden || !isInViewport) {
+							suspend();
+						} else {
+							playVideo(0);
+							schedulePrepareNext();
+							start();
+						}
 					}
 
 					function initAll(scope) {
@@ -1679,6 +2309,7 @@ add_action('elementor/widgets/register', function ($widgets_manager) {
 					});
 				})();
 			</script>
+			<?php endif; ?>
 			<?php
 		}
 	}
